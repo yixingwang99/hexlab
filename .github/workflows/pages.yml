@@ -15,11 +15,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -31,6 +28,19 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      # Artifact metadata can lag behind upload completion; keep deployment
+      # separately retryable without uploading another artifact with the same name.
+      # https://github.com/actions/deploy-pages/issues/451
+      - name: Allow artifact metadata to propagate
+        run: sleep 60
       - name: Deploy website
         id: deployment
         uses: actions/deploy-pages@v5
