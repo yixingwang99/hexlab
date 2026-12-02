@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111613">
+  <meta name="description" content="海斗实验室：输入英雄，对照真实版本 Meta，探索有机制依据的海克斯创意搭配，记录你的实战实验。">
+  <title>海斗实验室 HEXLAB · 下一局，试点不一样的</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="#" class="brand" aria-label="海斗实验室首页">
+        <span class="brand-mark"><svg viewBox="0 0 32 36" fill="none" aria-hidden="true"><path d="M16 2 30 10v16L16 34 2 26V10Z" stroke="currentColor" stroke-width="2"/><path d="M10 10v15m12-15v15M10 17.5h12" stroke="currentColor" stroke-width="3"/><path d="m16 7 3 3-3 3-3-3Z" fill="currentColor"/></svg></span>
+        <span class="brand-copy">海斗实验室 <span class="brand-en">HEXLAB</span></span>
+        <span class="beta">BETA</span>
+      </a>
+      <nav class="nav" aria-label="主导航">
+        <button class="nav-link active" data-nav="lab"><span data-icon="flask"></span>搭配实验室</button>
+        <button class="nav-link" data-nav="journal"><span data-icon="notebook"></span>我的实验<span id="savedCount" class="nav-count">0</span></button>
+      </nav>
+      <button class="version-control" id="sourceButton" title="查看数据来源与版本说明"><span class="version-mark">V</span><span id="versionLabel">16.23</span><span class="version-label">数据快照</span><span data-icon="chevron-down"></span></button>
+    </div>
+  </header>
+
+  <main id="main" class="page-shell">
+    <section id="labView">
+      <section class="intro">
+        <div>
+          <div class="eyebrow"><span class="tiny-line"></span>ARAM MAYHEM · BUILD LAB</div>
+          <h1>下一局，<span>试点不一样的。</span></h1>
+          <p>从版本答案出发，找到属于你的海克斯化学反应。</p>
+        </div>
+        <div class="intro-note"><span data-icon="sparkles"></span><div><strong>给脑洞一点依据</strong><span>真实 Meta × 机制推演 × 你的实测</span></div></div>
+      </section>
+
+      <section class="search-zone" aria-label="选择英雄">
+        <div class="hero-search-wrap">
+          <div class="hero-search"><span data-icon="search"></span><input id="heroSearch" type="search" placeholder="这局玩谁？输入英雄、称号或英文名" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="searchResults" aria-autocomplete="list" aria-label="搜索英雄"><kbd>/</kbd><button id="allHeroes" class="all-heroes-button" aria-label="浏览全部英雄"><span data-icon="grid"></span><span id="championCount">全部英雄</span></button></div>
+          <div id="searchResults" class="search-results" role="listbox" hidden></div>
+        </div>
+        <button id="randomHero" class="secondary-button random-button"><span data-icon="dice"></span>随机一位</button>
+        <div class="quick-heroes"><span>试试</span><button data-hero="teemo">提莫</button><button data-hero="ashe">寒冰</button><button data-hero="lulu">璐璐</button><button data-hero="chogath">大虫子</button></div>
+      </section>
+
+      <div id="loadingState" class="loading-state"><span class="loader"></span><h2>准备实验材料</h2><p>正在载入英雄、装备与版本数据…</p></div>
+      <div id="errorState" class="error-state" hidden><span data-icon="alert"></span><h2>数据暂时没有载入成功</h2><p id="errorText">请检查网络后再试一次。</p><button id="retryButton" class="primary-button">重新载入</button></div>
+
+      <div id="workspace" class="workspace" hidden>
+        <aside id="heroPanel" class="hero-panel" aria-label="英雄与版本 Meta"></aside>
+        <div class="lab-content">
+          <section class="controls-panel" aria-labelledby="controlsTitle">
+            <div class="panel-title-row"><h2 id="controlsTitle"><span data-icon="sliders"></span>调配你的玩法</h2><span class="subtle-label">条件越具体，思路越贴合</span></div>
+            <div class="control-grid">
+              <div class="control-field risk-field"><span class="field-label">探索强度</span><div class="segmented" role="group" aria-label="探索强度"><button data-risk="balanced">稳健变招</button><button data-risk="creative" class="selected" aria-pressed="true"><span data-icon="sparkles"></span>创意优先</button><button data-risk="wild">极限脑洞</button></div><p id="riskHint" class="field-hint">放大英雄的另一面，寻找有条件成立的新路线。</p></div>
+              <div class="control-field enemy-field"><span class="field-label">对面偏什么？</span><div class="enemy-options" role="group" aria-label="对方阵容"><button data-enemy="balanced" class="selected" aria-pressed="true">均衡</button><button data-enemy="tank">多前排</button><button data-enemy="burst">高爆发</button><button data-enemy="poke">长手消耗</button></div></div>
+            </div>
+            <div class="owned-row"><div class="owned-field"><span class="field-label">已拿海克斯 <span class="optional">可选</span></span><div id="ownedAugments" class="owned-augments"></div></div><button id="generateButton" class="primary-button"><span data-icon="sparkles"></span>生成搭配</button></div>
+          </section>
+
+          <section class="recommendation-section" aria-labelledby="resultsTitle">
+            <div class="results-heading"><div class="results-title"><h2 id="resultsTitle">你的创意路线</h2><span id="routeCount" class="count-pill">3</span><span class="result-subtitle">有依据，也有想象力。</span></div><button id="rerollButton" class="text-button"><span data-icon="shuffle"></span>换一组灵感</button></div>
+            <div id="conditionSummary" class="condition-summary"></div>
+            <div id="routes" class="route-grid" aria-live="polite"></div>
+            <div class="experiment-note"><span data-icon="info"></span><p><strong>脑洞是起点，实战才有答案。</strong>路线基于英雄机制与强化条件推演，尚无组合实测胜率。先核对强化触发，再用同一版本的对局记录验证。</p></div>
+          </section>
+
+          <section class="lab-bottom"><div><span class="mini-hex" data-icon="notebook"></span><div><h3>让每一局，都留下点发现。</h3><p>收藏想试的搭配，记下成败与关键触发。</p></div></div><button class="text-button" data-open-journal>打开实验记录<span data-icon="notebook"></span></button></section>
+        </div>
+      </div>
+    </section>
+
+    <section id="journalView" hidden>
+      <div class="journal-intro"><div><div class="eyebrow"><span class="tiny-line"></span>YOUR FIELD NOTES</div><h1>把脑洞，<span>变成发现。</span></h1><p>收藏、验证、复盘。你的搭配实验都在这里。</p></div><div class="journal-tools"><button id="importButton" class="secondary-button"><span data-icon="upload"></span>导入记录</button><button id="exportButton" class="secondary-button"><span data-icon="download"></span>导出记录</button><input id="importFile" type="file" accept="application/json,.json" hidden></div></div>
+      <div id="journalStats" class="journal-stats"></div>
+      <div class="journal-filter-row"><div class="journal-filters" role="group" aria-label="实验记录筛选"><button data-filter="all" class="selected">全部实验</button><button data-filter="planned">待测试</button><button data-filter="tested">已实测</button></div><span class="storage-note"><span data-icon="monitor"></span>保存在当前浏览器，可导出备份</span></div>
+      <div id="journalList" class="journal-list"></div>
+    </section>
+
+    <footer class="footer"><div class="footer-brand">HEXLAB<span>保持好奇，理性整活。</span></div><div>统计数据来自 <a href="https://aramkit.cn/zh-CN" target="_blank" rel="noopener noreferrer">ARAMKit</a><span class="footer-dot">·</span>游戏素材 © Riot Games<span class="footer-dot">·</span><button class="text-button" id="footerSources">数据与方法</button></div></footer>
+  </main>
+
+  <dialog id="heroDialog" class="modal hero-modal"><div class="modal-header"><div><div class="eyebrow">CHOOSE YOUR CHAMPION</div><h2>选一位，开个脑洞。</h2></div><button class="icon-button" data-close aria-label="关闭英雄选择"><span data-icon="x"></span></button></div><div class="modal-search"><span data-icon="search"></span><input id="heroModalSearch" type="search" placeholder="搜索英雄、称号、英文名…" aria-label="搜索全部英雄"></div><div id="roleFilters" class="role-filters"></div><div id="heroGrid" class="hero-grid"></div></dialog>
+  <dialog id="augmentDialog" class="modal augment-modal"><div class="modal-header"><div><div class="eyebrow">YOUR AUGMENTS</div><h2>你已经拿到了什么？</h2><p>从该英雄的版本强化池中选择，最多 4 个。</p></div><button class="icon-button" data-close aria-label="关闭海克斯选择"><span data-icon="x"></span></button></div><div class="modal-search"><span data-icon="search"></span><input id="augmentSearch" type="search" placeholder="输入海克斯名称或效果关键词…" aria-label="搜索海克斯"></div><div id="augmentList" class="augment-list"></div><div class="modal-footer"><button id="clearAugments" class="text-button">清空选择</button><span id="augmentSelectedCount">已选 0 / 4</span><button id="applyAugments" class="primary-button">应用到搭配</button></div></dialog>
+  <dialog id="detailDialog" class="modal detail-modal"></dialog>
+  <dialog id="sourceDialog" class="modal source-modal"></dialog>
+  <dialog id="recordDialog" class="modal record-modal"></dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "name": "hexlab-aram",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A small Chinese ARAM Mayhem theorycrafting lab with attributed version data and local experiment notes.",
+  "scripts": {
+    "check": "node scripts/check.mjs"
+  }
+}
