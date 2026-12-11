@@ -7,8 +7,8 @@
   <meta name="description" content="海斗实验室：输入英雄，对照真实版本 Meta，探索有机制依据的海克斯创意搭配，记录你的实战实验。">
   <title>海斗实验室 HEXLAB · 下一局，试点不一样的</title>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-  <link rel="stylesheet" href="./style.css">
-  <script type="module" src="./app.js"></script>
+  <link rel="stylesheet" href="./style.css?v=20261211-combo1">
+  <script type="module" src="./app.js?v=20261211-combo1"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">跳到主要内容</a>
@@ -66,7 +66,7 @@
             <div class="results-heading"><div class="results-title"><h2 id="resultsTitle">你的创意路线</h2><span id="routeCount" class="count-pill">3</span><span class="result-subtitle">有依据，也有想象力。</span></div><button id="rerollButton" class="text-button"><span data-icon="shuffle"></span>换一组灵感</button></div>
             <div id="conditionSummary" class="condition-summary"></div>
             <div id="routes" class="route-grid" aria-live="polite"></div>
-            <div class="experiment-note"><span data-icon="info"></span><p><strong>脑洞是起点，实战才有答案。</strong>路线基于英雄机制与强化条件推演，尚无组合实测胜率。先核对强化触发，再用同一版本的对局记录验证。</p></div>
+            <div class="experiment-note"><span data-icon="info"></span><p id="inferenceNotice"><strong>脑洞是起点，实战才有答案。</strong>路线基于英雄机制与强化条件推演，尚无组合实测胜率。先核对强化触发，再用同一版本的对局记录验证。</p></div>
           </section>
 
           <section class="lab-bottom"><div><span class="mini-hex" data-icon="notebook"></span><div><h3>让每一局，都留下点发现。</h3><p>收藏想试的搭配，记下成败与关键触发。</p></div></div><button class="text-button" data-open-journal>打开实验记录<span data-icon="notebook"></span></button></section>
@@ -85,7 +85,7 @@
   </main>
 
   <dialog id="heroDialog" class="modal hero-modal"><div class="modal-header"><div><div class="eyebrow">CHOOSE YOUR CHAMPION</div><h2>选一位，开个脑洞。</h2></div><button class="icon-button" data-close aria-label="关闭英雄选择"><span data-icon="x"></span></button></div><div class="modal-search"><span data-icon="search"></span><input id="heroModalSearch" type="search" placeholder="搜索英雄、称号、英文名…" aria-label="搜索全部英雄"></div><div id="roleFilters" class="role-filters"></div><div id="heroGrid" class="hero-grid"></div></dialog>
-  <dialog id="augmentDialog" class="modal augment-modal"><div class="modal-header"><div><div class="eyebrow">YOUR AUGMENTS</div><h2>你已经拿到了什么？</h2><p>从该英雄的版本强化池中选择，最多 4 个。</p></div><button class="icon-button" data-close aria-label="关闭海克斯选择"><span data-icon="x"></span></button></div><div class="modal-search"><span data-icon="search"></span><input id="augmentSearch" type="search" placeholder="输入海克斯名称或效果关键词…" aria-label="搜索海克斯"></div><div id="augmentList" class="augment-list"></div><div class="modal-footer"><button id="clearAugments" class="text-button">清空选择</button><span id="augmentSelectedCount">已选 0 / 4</span><button id="applyAugments" class="primary-button">应用到搭配</button></div></dialog>
+  <dialog id="augmentDialog" class="modal augment-modal"><div class="modal-header"><div><div class="eyebrow">YOUR AUGMENTS</div><h2>你已经拿到了什么？</h2><p id="augmentPoolNote">请只选择本局实际拿到的强化，最多 4 个。</p></div><button class="icon-button" data-close aria-label="关闭海克斯选择"><span data-icon="x"></span></button></div><div class="modal-search"><span data-icon="search"></span><input id="augmentSearch" type="search" placeholder="输入海克斯名称或效果关键词…" aria-label="搜索海克斯"></div><button id="toggleAugmentCatalog" class="text-button augment-catalog-toggle">找不到？查看完整目录</button><div id="augmentList" class="augment-list"></div><div class="modal-footer"><button id="clearAugments" class="text-button">清空选择</button><span id="augmentSelectedCount">已选 0 / 4</span><button id="applyAugments" class="primary-button">应用到搭配</button></div></dialog>
   <dialog id="detailDialog" class="modal detail-modal"></dialog>
   <dialog id="sourceDialog" class="modal source-modal"></dialog>
   <dialog id="recordDialog" class="modal record-modal"></dialog>

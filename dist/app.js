@@ -1,4 +1,4 @@
-import { loadEngine } from './engine.js';
+import { loadEngine } from './engine.js?v=20261211-combo1';
 
 const ICONS = {
   flask:'M9 3h6M10 3v7l-5.7 9.3A1.8 1.8 0 0 0 5.8 22h12.4a1.8 1.8 0 0 0 1.5-2.7L14 10V3M8 15h8M9 18h.01M14 19h.01',
@@ -52,6 +52,7 @@ let searchMatches=[];
 let searchIndex=-1;
 let toastTimer;
 let augmentDraft=[];
+let augmentCatalogMode=false;
 let activeHeroRole='all';
 let journalFilter='all';
 let detailRoute=null;
@@ -82,6 +83,18 @@ function readJournal(){
 }
 function validEntry(e){
   const validParts = parts => Array.isArray(parts)&&parts.length<=16&&parts.every(a=>a&&typeof a.name==='string'&&a.name.length<=200&&['string','number'].includes(typeof a.id)&&(a.tier===undefined||['string','number'].includes(typeof a.tier))&&['description','image','source'].every(k=>a[k]===undefined||typeof a[k]==='string'));
+  if(e?.route){
+    const r=e.route;
+    if(r.matchedAugments!==undefined&&!validParts(r.matchedAugments))return false;
+    if(r.nextAugments!==undefined&&(!Array.isArray(r.nextAugments)||r.nextAugments.length>2||!r.nextAugments.every(n=>n&&validParts([n.augment])&&typeof n.reason==='string'&&n.reason.length<=4000)))return false;
+    if(r.model!==undefined){
+      const m=r.model;
+      if(!m||typeof m!=='object'||Array.isArray(m))return false;
+      if(!Array.isArray(m.activatedMechanisms)||m.activatedMechanisms.length>30||!m.activatedMechanisms.every(x=>x&&typeof x.label==='string'&&x.label.length<=4000))return false;
+      if(!Array.isArray(m.evidence)||m.evidence.length>4||!m.evidence.every(x=>x&&typeof x==='object'))return false;
+      if(!Array.isArray(m.uncertainty)||m.uncertainty.length>20||!m.uncertainty.every(x=>typeof x==='string'&&x.length<=4000))return false;
+    }
+  }
   return !!(e&&typeof e==='object'&&typeof e.id==='string'&&e.id.length<=160&&typeof e.championId==='string'&&typeof e.championName==='string'&&typeof e.patch==='string'&&typeof e.savedAt==='string'&&Number.isFinite(Date.parse(e.savedAt))&&e.route&&typeof e.route.id==='string'&&typeof e.route.title==='string'&&e.route.title.length<=200&&validParts(e.route.items)&&validParts(e.route.augments)&&(!e.route.requiredAugments||validParts(e.route.requiredAugments))&&['subtitle','why','condition','weakness','test','matchReason','prerequisiteLabel','coverage','risk','augmentNote'].every(k=>e.route[k]===undefined||typeof e.route[k]==='string')&&(!e.route.steps||(Array.isArray(e.route.steps)&&e.route.steps.every(s=>typeof s==='string')))&&(!e.context||(typeof e.context==='object'&&['balanced','creative','wild'].includes(e.context.risk)&&['balanced','tank','burst','poke'].includes(e.context.enemy)&&Array.isArray(e.context.owned)&&e.context.owned.length<=4&&e.context.owned.every(id=>typeof id==='string')))&&(!e.result||(Number.isInteger(e.result.games)&&Number.isInteger(e.result.wins)&&e.result.games>=0&&e.result.games<=100000&&e.result.wins>=0&&e.result.wins<=e.result.games&&typeof e.result.notes==='string'&&e.result.notes.length<=5000&&['unknown','yes','partial','no'].includes(e.result.trigger))));
 }
 function persistJournal(){
@@ -107,7 +120,12 @@ function syncUrl(){
   try{history.replaceState(null,'',`${location.pathname}${location.search}#${p}`);}catch{}
 }
 function currentChampion(){return engine.getChampion(state.hero);}
-function availableAugments(){return typeof engine.getAugments==='function'?engine.getAugments(state.hero):engine.augments;}
+function availableAugments(){
+  const observed=engine.getAugments(state.hero);
+  if(augmentCatalogMode||!observed.length)return [...engine.augments];
+  const ids=new Set(observed.map(a=>String(a.id)));
+  return [...observed,...engine.augments.filter(a=>state.owned.includes(String(a.id))&&!ids.has(String(a.id)))];
+}
 function getAugment(id){return engine.augments.find(a=>String(a.id)===String(id));}
 function showView(view){
   if(!engine)return;
@@ -119,7 +137,7 @@ function showView(view){
 }
 
 function renderHero(){
-  const c=currentChampion();const meta=engine.getMeta(c.id)||{};const build=meta.builds?.[0];
+  const c=currentChampion();const meta=engine.getMeta(c.id)||{};const build=meta.builds?.[0];const reference=meta.referenceBuild;
   const splash=['teemo','ashe','lulu','chogath','soraka','malphite','ahri','yasuo'].includes(c.id)?`./assets/splashes/${c.id}.jpg`:(c.splash||c.image);
   const roles=(c.roles||[]).map(r=>roleNames[r]||r).join(' / ');
   $('#heroPanel').innerHTML=`
@@ -127,7 +145,7 @@ function renderHero(){
     <div class="hero-core"><div class="hero-stats"><div class="hero-stat"><span>英雄胜率</span><strong>${pct(c.winRate)}</strong></div><div class="hero-stat"><span>选取率</span><strong class="pick-rate">${pct(c.pickRate)}</strong></div><div class="hero-stat"><span>梯队</span><strong class="tier-mark">${esc(c.tier||'—')}</strong></div></div>
     <div class="sample-meta"><span>${count(c.games)} 场英雄样本</span><span>全分段 · ${esc(engine.metadata.patch)}</span></div>
     <div class="meta-heading"><h3>${icon('chart')}版本 META</h3><span>统计基线</span></div>
-    ${build?`<p class="meta-subtitle">常见成型三件套</p><div class="meta-items">${build.items.slice(0,3).map(itemTile).join('')}</div><p class="meta-build-stat"><strong>${pct(build.winRate)}</strong> 成型胜率 · ${count(build.games)} 场<br>${esc(build.label||'按组合样本量排序')}</p>`:`<p class="meta-build-stat">出装详情暂未收录<br>可查看原站当期完整数据。</p>`}
+    ${build?`<p class="meta-subtitle">常见成型三件套</p><div class="meta-items">${build.items.slice(0,3).map(itemTile).join('')}</div><p class="meta-build-stat"><strong>${pct(build.winRate)}</strong> 成型胜率 · ${count(build.games)} 场<br>${esc(build.label||'按组合样本量排序')}</p>`:reference?`<p class="meta-subtitle">${esc(reference.label)}</p><div class="meta-items">${reference.items.map(itemTile).join('')}</div><p class="meta-build-stat meta-missing"><strong>统计明细待补齐</strong><br>以上按英雄属性推演，不是统计 Meta，不附胜率。</p>`:`<p class="meta-build-stat">出装详情暂未收录<br>可查看原站当期完整数据。</p>`}
     <p class="meta-subtitle">该英雄的强势强化</p><div class="meta-augments">${(meta.augments||[]).slice(0,3).map(a=>`<button class="meta-augment" data-augment-info="${esc(a.id)}" title="查看强化描述">${image(a)}<span class="meta-augment-name">${esc(a.name)}<span class="meta-augment-caption">${count(a.games)} 场 · ${esc(tierName(a))}</span></span><strong>${pct(a.winRate)}</strong></button>`).join('')||'<p class="meta-build-stat">强化详情暂缺，请参考原站。</p>'}</div>
     <a class="meta-source-link" href="${safeUrl(c.source,'https://aramkit.cn/zh-CN/champions')}" target="_blank" rel="noopener noreferrer">在 ARAMKit 查看完整数据${icon('external')}</a>
     <p class="meta-disclaimer">成型出装与强化胜率是条件统计，不等同于整条路线的胜率。</p></div>`;
@@ -137,7 +155,7 @@ function itemTile(item){return `<div class="item-tile" title="${esc(item.name)}$
 function augmentTile(a,owned=state.owned){return `<button class="route-augment" data-tier="${esc(tierClass(a))}" data-augment-info="${esc(a.id)}" title="查看 ${esc(a.name)} 的效果">${image(a)}<span>${esc(a.name)}</span>${owned.map(String).includes(String(a.id))?'<span class="owned-indicator">已拿</span>':''}</button>`;}
 
 function prerequisiteHTML(route){
-  if(route.availabilityVerified===false)return `<div class="route-prerequisite unverified">${icon('info')}<span>强化池暂缺，先核对可选性</span></div>`;
+  if(route.availabilityVerified===false)return `<div class="route-prerequisite unverified">${icon('info')}<span>${isModelRoute(route)?'按你确认的已拿强化推演，统计明细待补齐':'强化池暂缺，先核对可选性'}</span></div>`;
   const required=route.requiredAugments||[];
   if(!required.length)return '';
   const ready=route.prerequisiteMet===true;
@@ -152,20 +170,38 @@ function renderControls(){
   $('#riskHint').textContent=riskHints[state.risk];
   $('#ownedAugments').innerHTML=state.owned.map(id=>getAugment(id)).filter(Boolean).map(a=>`<span class="owned-chip">${image(a)}${esc(a.name)}<button data-remove-owned="${esc(a.id)}" aria-label="移除 ${esc(a.name)}">${icon('x')}</button></span>`).join('')+`<button class="add-augment" id="addAugment">${icon('plus')}${state.owned.length?'调整强化':'添加已获得的强化'}</button>`;
 }
+function isModelRoute(route){return route.coverage==='model'&&route.model&&typeof route.model==='object';}
+function nextAugmentsHTML(route,owned=state.owned){
+  if(!isModelRoute(route))return '';
+  const next=Array.isArray(route.nextAugments)?route.nextAugments:[];
+  return `<div class="model-next"><h4>${icon('layers')}后续强化备选</h4>${next.length?`<p>下次出现时择一考虑，不是当前已激活条件。</p>${next.map(n=>`<div class="model-next-option">${augmentTile(n.augment,owned)}<p>${esc(n.reason)}</p></div>`).join('')}`:`<p>${route.freeAugmentSlots===0?'强化槽位已满，接下来调整装备与打法。':'当前没有足够依据给出后续强化备选，先围绕已拿强化出装。'}</p>`}</div>`;
+}
+function modelDetailsHTML(route){
+  if(!isModelRoute(route))return '';
+  const m=route.model;
+  const mechanisms=Array.isArray(m.activatedMechanisms)?m.activatedMechanisms:[];
+  const evidence=Array.isArray(m.evidence)?m.evidence.filter(e=>e.sampleCount>0):[];
+  const limits=Array.isArray(m.uncertainty)?m.uncertainty:[];
+  return `<section class="detail-section model-details"><h3>${icon('sliders')}这次推演用了什么依据</h3>${mechanisms.length?`<ul>${mechanisms.map(x=>`<li>${esc(x.label)}</li>`).join('')}</ul>`:'<p>已拿强化的特殊机制尚未完整建模，当前建议主要参考英雄属性与可用统计。</p>'}<p>${evidence.length?`参考了 ${evidence.length} 项已拿强化的单项统计，并对样本量做平滑。`:'本地缺少已拿强化的英雄统计，当前建议以机制推演为主。'}这些单项数据没有被当成组合胜率。</p>${limits.length?`<ul class="model-limits">${limits.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}<p>当前模型会比较不同装备组合的属性适配、已拿强化联动与阵容需求。权重尚未用完整对局训练，也不模拟实战伤害。</p></section>`;
+}
 function renderRoutes(){
   state.routes=engine.recommend(state.hero,{risk:state.risk,enemy:state.enemy,owned:[...state.owned],offset:state.offset})||[];
+  const modeled=state.routes.some(isModelRoute);
+  $('#resultsTitle').textContent=modeled?'已拿海克斯 · Combo 推荐':'你的创意路线';
   $('#routeCount').textContent=state.routes.length;
-  $('#conditionSummary').innerHTML=`<strong>${esc(currentChampion().name)}</strong><span class="summary-dot">/</span><span>${riskNames[state.risk]}</span><span class="summary-dot">/</span><span>${enemyNames[state.enemy]}</span>${state.owned.length?`<span class="summary-dot">/</span><strong>已考虑 ${state.owned.length} 个已有强化</strong>`:''}<span class="summary-dot">·</span><span>机制推演，待实测</span>`;
+  $('#conditionSummary').innerHTML=`<strong>${esc(currentChampion().name)}</strong><span class="summary-dot">/</span><span>${riskNames[state.risk]}</span><span class="summary-dot">/</span><span>${enemyNames[state.enemy]}</span>${state.owned.length?`<span class="summary-dot">/</span><strong>根据 ${state.owned.length} 个已拿强化${modeled?'计算':'匹配'}</strong>`:''}<span class="summary-dot">·</span><span>机制推演，待实测</span>`;
+  $('#inferenceNotice').innerHTML=modeled?'<strong>围绕已经拿到的，规划下一步。</strong>装备组合按当前强化重新计算；后续海克斯仅为备选。请结合你已经购买的装备和游戏内效果调整，模型不提供组合胜率。':'<strong>脑洞是起点，实战才有答案。</strong>路线基于英雄机制与强化条件推演，尚无组合实测胜率。先核对强化触发，再用同一版本的对局记录验证。';
   const colors=['purple','green','orange'];
   $('#routes').innerHTML=state.routes.length?state.routes.map((r,i)=>{
     const saved=isSaved(r);
-    return `<article class="route-card" data-color="${colors[i%3]}"><div class="route-main"><div class="route-card-top"><span class="route-category">${icon(i===0?'sparkles':i===1?'layers':'bolt')}${r.coverage==='curated'?'英雄专属实验':'机制适配实验'}</span><span class="risk-badge">${esc(r.risk||'中')}风险</span></div><h3>${esc(r.title)}</h3><p class="route-subtitle">${esc(r.subtitle||r.why)}</p><div class="route-tags">${(r.tags||[]).slice(0,3).map(t=>`<span>${esc(t)}</span>`).join('')}</div>${prerequisiteHTML(r)}<div class="route-label augments-label">海克斯方向<span class="label-note">按实际出现选择</span></div><div class="route-augments">${(r.augments||[]).slice(0,2).map(a=>augmentTile(a)).join('')||`<span class="field-hint">${esc(r.augmentNote||'当前条件下暂无可核对的强化')}</span>`}</div><div class="route-label items-label">核心装备</div><div class="route-items">${(r.items||[]).slice(0,3).map(itemTile).join('')}</div><div class="route-reason"><h4>${icon('target')}成立的关键</h4><p>${esc(r.condition||r.why)}</p></div></div><div class="route-actions"><button class="route-detail-button" data-detail="${i}">查看搭配思路</button><button class="bookmark-button ${saved?'saved':''}" data-save="${i}" aria-label="${saved?'已收藏':'收藏'} ${esc(r.title)}" title="${saved?'已在实验记录中':'收藏到实验记录'}">${icon(saved?'check':'bookmark')}</button></div></article>`;
+    const model=isModelRoute(r);
+    return `<article class="route-card" data-color="${colors[i%3]}" data-model="${model}"><div class="route-main"><div class="route-card-top"><span class="route-category">${icon(i===0?'sparkles':i===1?'layers':'bolt')}${model?'条件组合推演':r.coverage==='curated'?'英雄专属实验':'机制适配实验'}</span><span class="risk-badge">${esc(r.risk||'中')}风险</span></div><h3>${esc(r.title)}</h3><p class="route-subtitle">${esc(r.subtitle||r.why)}</p><div class="route-tags">${(r.tags||[]).slice(0,3).map(t=>`<span>${esc(t)}</span>`).join('')}</div>${prerequisiteHTML(r)}<div class="route-label augments-label">${model?'围绕已拿强化':'海克斯方向'}<span class="label-note">${model?'本局已确认':'按实际出现选择'}</span></div><div class="route-augments">${(model?r.matchedAugments||r.augments:r.augments||[]).slice(0,model?4:2).map(a=>augmentTile(a)).join('')||`<span class="field-hint">${esc(r.augmentNote||'当前条件下暂无可核对的强化')}</span>`}</div><div class="route-label items-label">${model?'接下来的装备方向':'核心装备'}</div><div class="route-items">${(r.items||[]).slice(0,3).map(itemTile).join('')}</div><div class="route-reason"><h4>${icon('target')}${model?'为什么这样搭':'成立的关键'}</h4><p>${esc(model?r.why:r.condition||r.why)}</p></div>${nextAugmentsHTML(r)}</div><div class="route-actions"><button class="route-detail-button" data-detail="${i}">${model?'查看推演依据':'查看搭配思路'}</button><button class="bookmark-button ${saved?'saved':''}" data-save="${i}" aria-label="${saved?'已收藏':'收藏'} ${esc(r.title)}" title="${saved?'已在实验记录中':'收藏到实验记录'}">${icon(saved?'check':'bookmark')}</button></div></article>`;
   }).join(''):`<div class="empty-routes"><h3>这组条件还没有合适的路线</h3><p>试着放宽探索强度，或调整已有海克斯。</p><button id="resetConstraints" class="secondary-button">重置实验条件</button></div>`;
   syncUrl();
 }
 function chooseHero(id){
   const c=engine.getChampion(id);if(!c)return;
-  state.hero=c.id;state.owned=[];state.offset=0;
+  state.hero=c.id;state.owned=[];state.offset=0;augmentCatalogMode=false;
   $('#heroSearch').value='';hideSearch();
   renderHero();renderControls();renderRoutes();
   if($('#heroDialog').open)$('#heroDialog').close();
@@ -189,10 +225,14 @@ function renderHeroGrid(){
   $('#heroGrid').innerHTML=list.map(c=>`<button data-grid-hero="${esc(c.id)}" title="${esc(c.title)} ${esc(c.name)}">${image(c)}<span>${esc(c.name)}</span><small>${pct(c.winRate)} · ${esc(c.tier||'—')}</small></button>`).join('')||'<div class="no-results" style="grid-column:1/-1">没有找到符合条件的英雄。</div>';
 }
 
-function openAugments(){augmentDraft=[...state.owned];$('#augmentSearch').value='';renderAugmentList();$('#augmentDialog').showModal();$('#augmentSearch').focus();}
+function openAugments(){augmentDraft=[...state.owned];augmentCatalogMode=!engine.getMeta(state.hero).available;$('#augmentSearch').value='';renderAugmentList();$('#augmentDialog').showModal();$('#augmentSearch').focus();}
 function renderAugmentList(){
   const q=$('#augmentSearch').value.toLowerCase().trim();
   const list=availableAugments().filter(a=>!q||`${a.name} ${a.description||''}`.toLowerCase().includes(q));
+  const hasPool=engine.getMeta(state.hero).available;
+  $('#augmentPoolNote').textContent=hasPool&&!augmentCatalogMode?'优先显示该英雄已收录的强化。请只选择本局实际拿到的，最多 4 个。':'正在显示完整强化目录。统计未收录不等于本局不能出现，请按游戏内实际获得的强化选择。';
+  $('#toggleAugmentCatalog').hidden=!hasPool;
+  $('#toggleAugmentCatalog').textContent=augmentCatalogMode?'只看英雄已收录强化':'找不到？查看完整目录';
   list.sort((a,b)=>Number(augmentDraft.includes(String(b.id)))-Number(augmentDraft.includes(String(a.id))));
   $('#augmentList').innerHTML=list.map(a=>{const selected=augmentDraft.includes(String(a.id));return `<button class="augment-option ${selected?'selected':''}" data-toggle-augment="${esc(a.id)}" aria-pressed="${selected}">${image(a)}<div><strong>${esc(a.name)}</strong><span class="augment-tier">${esc(tierName(a))}</span><p>${esc(a.description||'效果请以游戏内当前版本说明为准。')}</p></div><span class="check-box">${icon('check')}</span></button>`;}).join('')||'<p class="no-results">该英雄的已收录强化中没有匹配结果。<br>若详情暂缺，请先在原站核对强化池。</p>';
   $('#augmentSelectedCount').textContent=`已选 ${augmentDraft.length} / 4`;
@@ -206,13 +246,15 @@ function toggleAugment(id){
 function openDetail(route,hero=currentChampion(),context={risk:state.risk,enemy:state.enemy,owned:[...state.owned]},record=null){
   detailRoute=route;detailChampion=hero;detailContext=context;detailPatch=record?.patch||String(engine.metadata.patch);detailEntryId=record?.id||null;
   const saved=!!record||isSaved(route,hero.id,context);
-  $('#detailDialog').innerHTML=`<div class="modal-header detail-title-row"><div><div class="eyebrow">${route.coverage==='curated'?'CHAMPION EXPERIMENT':'MECHANISM EXPERIMENT'}</div><h2>${esc(route.title)}</h2></div><button class="icon-button" data-close aria-label="关闭搭配详情">${icon('x')}</button></div><div class="detail-hero-line">${image(hero)}<span>${esc(hero.name)} · 数据 ${esc(detailPatch)}</span><span>· ${enemyNames[context.enemy]||'均衡阵容'}</span><span class="detail-status">机制推演 · 未有组合实测</span></div><p class="detail-subtitle">${esc(route.subtitle||'由当前版本英雄与海克斯机制推导的测试路线。')}</p><div class="detail-parts"><div><h3>候选海克斯 · 以实际出现为准</h3><div class="route-augments">${(route.augments||[]).map(a=>augmentTile(a,context.owned||[])).join('')}</div></div><div><h3>核心装备 · 按对局调整</h3><div class="route-items">${(route.items||[]).map(itemTile).join('')}</div></div></div>
+  const model=isModelRoute(route);
+  $('#detailDialog').innerHTML=`<div class="modal-header detail-title-row"><div><div class="eyebrow">${model?'CONDITIONAL COMBO':route.coverage==='curated'?'CHAMPION EXPERIMENT':'MECHANISM EXPERIMENT'}</div><h2>${esc(route.title)}</h2></div><button class="icon-button" data-close aria-label="关闭搭配详情">${icon('x')}</button></div><div class="detail-hero-line">${image(hero)}<span>${esc(hero.name)} · 数据 ${esc(detailPatch)}</span><span>· ${enemyNames[context.enemy]||'均衡阵容'}</span><span class="detail-status">机制推演 · 未有组合实测</span></div><p class="detail-subtitle">${esc(route.subtitle||'由当前版本英雄与海克斯机制推导的测试路线。')}</p><div class="detail-parts"><div><h3>${model?'已拿海克斯 · 当前条件':'候选海克斯 · 以实际出现为准'}</h3><div class="route-augments">${(model?route.matchedAugments||route.augments:route.augments||[]).map(a=>augmentTile(a,context.owned||[])).join('')}</div></div><div><h3>核心装备 · 按对局调整</h3><div class="route-items">${(route.items||[]).map(itemTile).join('')}</div></div></div>
   <section class="detail-section"><h3>${icon('sparkles')}这条路为什么值得试</h3><p>${esc(route.why||route.subtitle)}</p>${route.matchReason?`<p style="margin-top:8px;color:#c3d4b2">${esc(route.matchReason)}</p>`:''}</section>
   <section class="detail-section"><h3>${icon('target')}成立条件</h3>${prerequisiteHTML(route)}<p>${esc(route.condition||'先确认核心强化能够触发，再投入对应装备。')}</p></section>
   ${route.steps?.length?`<section class="detail-section"><h3>${icon('layers')}实战怎么走</h3><ol>${route.steps.map(s=>`<li>${esc(s)}</li>`).join('')}</ol></section>`:''}
   <section class="detail-section warning"><h3>${icon('alert')}最可能在哪里失效</h3><p>${esc(route.weakness||'缺少核心强化或无法安全持续输出时，回到常规出装。')}</p></section>
   <section class="detail-section"><h3>${icon('notebook')}这一局，重点验证什么</h3><p>${esc(route.test||'记录核心触发是否出现、有效输出时间，以及关键机制带来的收益。')}</p></section>
-  <p class="detail-method">${detailPatch!==String(engine.metadata.patch)?`此收藏来自 ${esc(detailPatch)} 版本，当前网站使用 ${esc(engine.metadata.patch)} 数据；旧方案保留原内容，需重新验证版本变化。`:''}${route.coverage==='curated'?'此路线经过英雄专属机制筛选。':'此路线按英雄类型与可用强化匹配，属于通用机制推演。'}风险与探索强度是规则判断，不是胜率预测。装备及强化统计来源：<a href="${safeUrl(hero.source,'https://aramkit.cn/zh-CN')}" target="_blank" rel="noopener noreferrer">ARAMKit</a>。已有强化会影响路线排序，不代表其余候选一定会出现。</p>
+  ${nextAugmentsHTML(route,context.owned||[])}${modelDetailsHTML(route)}
+  <p class="detail-method">${detailPatch!==String(engine.metadata.patch)?`此收藏来自 ${esc(detailPatch)} 版本，当前网站使用 ${esc(engine.metadata.patch)} 数据；旧方案保留原内容，需重新验证版本变化。`:''}${model?'此路线由条件评分模型搜索装备组合产生。':route.coverage==='curated'?'此路线经过英雄专属机制筛选。':'此路线按英雄类型与可用强化匹配，属于通用机制推演。'}风险与探索强度不是胜率预测。装备及强化统计来源：<a href="${safeUrl(hero.source,'https://aramkit.cn/zh-CN')}" target="_blank" rel="noopener noreferrer">ARAMKit</a>。后续候选不代表本局一定会出现。</p>
   <div class="detail-bottom"><button id="copyRoute" class="text-button">${icon('copy')}复制搭配文字</button><div><button id="shareRoute" class="secondary-button">${icon('link')}复制当前条件链接</button><button id="saveDetailRoute" class="primary-button">${icon(saved?'check':'bookmark')}${saved?'已加入实验':'加入我的实验'}</button></div></div>`;
   if(!$('#detailDialog').open)$('#detailDialog').showModal();
 }
@@ -232,7 +274,7 @@ async function copyText(text,success){
   }
 }
 function routeText(){
-  const r=detailRoute;return `【海斗实验室】${detailChampion.name} · ${r.title}\n数据版本：${detailPatch}（机制推演，待实测）\n海克斯候选：${r.augments.map(a=>a.name).join(' / ')}\n核心装备：${r.items.map(a=>a.name).join(' / ')}\n思路：${r.why}\n成立条件：${r.condition}\n风险：${r.weakness}\n验证重点：${r.test}\n统计来源：${detailChampion.source||'https://aramkit.cn/zh-CN'}`;
+  const r=detailRoute;const model=isModelRoute(r);return `【海斗实验室】${detailChampion.name} · ${r.title}\n数据版本：${detailPatch}（机制推演，待实测）\n${model?'已拿海克斯':'海克斯候选'}：${(model?r.matchedAugments||r.augments:r.augments).map(a=>a.name).join(' / ')}${r.nextAugments?.length?`\n后续备选（未激活，择一考虑）：${r.nextAugments.map(n=>n.augment.name).join(' / ')}`:''}\n核心装备：${r.items.map(a=>a.name).join(' / ')}\n思路：${r.why}\n成立条件：${r.condition}\n风险：${r.weakness}\n验证重点：${r.test}\n统计来源：${detailChampion.source||'https://aramkit.cn/zh-CN'}`;
 }
 function showAugmentInfo(id){
   const a=getAugment(id);if(!a)return;
@@ -248,7 +290,7 @@ function showSources(){
   $('#sourceDialog').innerHTML=`<div class="modal-header"><div><div class="eyebrow">DATA & METHODOLOGY</div><h2>每一条建议，从哪里来。</h2></div><button class="icon-button" data-close aria-label="关闭数据说明">${icon('x')}</button></div><div class="source-facts"><div><strong>${engine.champions.length}</strong><span>英雄版本基线</span></div><div><strong>${detailCount}</strong><span>已收录出装详情</span></div><div><strong>${count(m.totalGames)}</strong><span>全站对局样本</span></div></div>
     <section class="source-block"><h3>版本与统计来源</h3><p>当前使用 <a href="https://aramkit.cn/zh-CN" target="_blank" rel="noopener noreferrer">ARAMKit</a> 的 <strong>${esc(m.patch)}</strong> 版本数据快照，数据更新于 <strong>${esc(m.updated)}</strong>，范围为全分段。Riot 官方更新说明采用 <strong>26.23</strong> 的编号。<a href="https://www.leagueoflegends.com/en-us/news/game-updates/league-of-legends-patch-26-23-notes/" target="_blank" rel="noopener noreferrer">查看官方补丁</a>。</p><p>此站保存的是已核对的版本快照，<strong>不会自动跟随新版本更新</strong>。版本变动后，请先在原站核对，不要把旧机制当成新版本结论。</p></section>
     <section class="source-block"><h3>Meta 基线怎么读</h3><p>英雄胜率、选取率、梯队、样本数均来自源站统计。常见三件套按成型样本量优先展示；强化展示使用该英雄的独立强化统计。出到三件装备本身就会筛选出一部分对局，因此成型胜率不能直接与英雄整体胜率比较，也不能解释为装备导致的提升。</p><p>${engine.champions.length-detailCount} 位英雄的出装详情暂未收录，页面保留真实英雄基线及原站链接，不补造缺失数据。</p></section>
-    <section class="source-block"><h3>创意路线如何产生</h3><p>英雄专属路线结合英雄技能机制、可用强化和装备效果；其余英雄使用职业及机制规则匹配。探索强度、敌方阵容和已有强化会影响候选排序。这里展示的是可验证的假设，不是模拟器计算，也不是组合胜率预测。</p><ul><li>候选海克斯按实际出现情况选择，多个候选不代表需要同时拿齐。</li><li>强化可获得性优先按该英雄已收录的版本强化池筛选；缺失数据时会标注待核对。</li><li>物品触发、持续伤害、召唤物及冷却限制，须以游戏内当前说明和实测为准。</li><li>少量个人实验样本只帮助复盘，不用来宣称统计优势。</li></ul></section>
+    <section class="source-block"><h3>创意路线与 Combo 如何产生</h3><p>未选择已拿海克斯时，展示英雄专属实验和机制参考路线。选择后启用条件组合模型：按英雄属性、已拿强化与装备之间的联动评分，再搜索不同的三件装备组合。后续强化按单个候选加入后的适配变化推荐，不参与当前组合的已激活效果计算。</p><p>已收录的单强化胜率会按样本量做贝叶斯平滑，作为较弱的统计参考；它不能代表整套方案的胜率。当前特征与权重由人工定义，尚未用完整对局训练，也没有模拟英雄的精确伤害。</p><ul><li>已拿强化以你确认的对局情况为准，不因统计中缺少记录而丢弃。</li><li>后续备选来自该英雄已收录的强化记录，多个候选是备选方向，不代表需要同时拿齐；四个槽位已满时不再推荐新强化。</li><li>缺失详细 Meta 时，参考装备按英雄属性生成，明确标注无统计依据，不用其他版本的数据补填。</li><li>物品触发、持续伤害、召唤物及冷却限制，须以游戏内当前说明和实测为准。少量个人记录仅用于复盘，不宣称统计优势。</li></ul></section>
     <section class="source-block"><h3>你的实验记录</h3><p>收藏与实测记录保存在当前浏览器，支持 JSON 导入、导出。清除浏览器数据或切换设备后，需从备份导入恢复。记录可以修改和删除；不会自动获取游戏战绩。</p></section>
     <p class="source-footnote">独立的个人实验工具，与 ARAMKit 和 Riot Games 无隶属关系。统计数据署名来源 ARAMKit；英雄、装备与强化素材归 Riot Games 及其权利人所有。<a href="https://aramkit.cn/zh-CN/terms" target="_blank" rel="noopener noreferrer">ARAMKit 数据引用条款</a>。</p>`;
   $('#sourceDialog').showModal();
@@ -323,11 +365,12 @@ document.addEventListener('click',e=>{
   if(b.dataset.entryDetail){const entry=journal.find(x=>x.id===b.dataset.entryDetail);if(entry)openDetail(entry.route,engine.getChampion(entry.championId)||{id:entry.championId,name:entry.championName,image:entry.image},entry.context||{risk:'creative',enemy:'balanced',owned:[]},entry);return;}
   switch(b.id){
     case 'sourceButton':case 'footerSources':showSources();break;
+    case 'toggleAugmentCatalog':augmentCatalogMode=!augmentCatalogMode;renderAugmentList();break;
     case 'allHeroes':openHeroes();break;
     case 'randomHero':chooseHero(engine.champions[Math.floor(Math.random()*engine.champions.length)].id);break;
     case 'addAugment':openAugments();break;
     case 'clearAugments':augmentDraft=[];renderAugmentList();break;
-    case 'applyAugments':state.owned=[...augmentDraft];state.offset=0;renderControls();renderRoutes();$('#augmentDialog').close();notify('已按已有海克斯重新匹配路线。');break;
+    case 'applyAugments':state.owned=[...augmentDraft];state.offset=0;renderControls();renderRoutes();$('#augmentDialog').close();notify(state.owned.length?'已根据已拿海克斯重新计算 Combo 路线。':'已恢复英雄创意路线。');break;
     case 'generateButton':state.offset=0;renderRoutes();notify(`已为 ${currentChampion().name} 生成 ${state.routes.length} 条测试路线。`);break;
     case 'rerollButton':{const before=state.routes.map(r=>r.id).join();state.offset++;renderRoutes();notify(before===state.routes.map(r=>r.id).join()?'当前条件下已展示全部适配路线，试试改变探索强度。':'已换一组适配当前条件的思路。');break;}
     case 'resetConstraints':state.risk='creative';state.enemy='balanced';state.owned=[];state.offset=0;renderControls();renderRoutes();break;
@@ -367,7 +410,7 @@ async function init(){
     if(!engine.champions?.length)throw new Error('英雄数据为空');
     if(!engine.getChampion(state.hero))state.hero=engine.getChampion('teemo')?'teemo':engine.champions[0].id;
     state.hero=engine.getChampion(state.hero).id;
-    const valid=new Set(availableAugments().map(a=>String(a.id)));state.owned=state.owned.map(String).filter(id=>valid.has(id)).slice(0,4);
+    const valid=new Set(engine.augments.map(a=>String(a.id)));state.owned=[...new Set(state.owned.map(String).filter(id=>valid.has(id)))].slice(0,4);
     $('#versionLabel').textContent=engine.metadata.patch;$('#championCount').textContent=`${engine.champions.length} 英雄`;
     renderHero();renderControls();renderRoutes();
     $('#loadingState').hidden=true;$('#workspace').hidden=false;showView(state.view);

@@ -1,12 +1,20 @@
 """Prepare a compact, attributed ARAMKit snapshot; no live scraping at runtime."""
+import argparse
 import json
 import re
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT.parent / 'hexlab-research'
 OUT = ROOT / 'dist' / 'data'
-OUT.mkdir(parents=True, exist_ok=True)
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument(
+    '--allow-missing-details', action='store_true',
+    help='Explicitly permit an incomplete snapshot and record its missing champion details.',
+)
+args = parser.parse_args()
 
 def read(name):
     return json.loads((SOURCE / name).read_text())
@@ -60,6 +68,40 @@ archetypes = read('archetypes.json')
 aliases = read('search-aliases.json') if (SOURCE / 'search-aliases.json').exists() else {}
 role_names = {'Mage': '法师', 'Marksman': '射手', 'Assassin': '刺客', 'Tank': '坦克', 'Support': '辅助', 'Fighter': '战士'}
 
+# Validate the complete collection before generating any output. A missing
+# request or an error-shaped JSON file must not silently become a published
+# champion with no Meta. An intentional partial snapshot needs an explicit flag.
+detail_files = {key: SOURCE / 'details' / (key + '.json') for key in champion_source}
+missing_details = [key for key, file in detail_files.items() if not file.is_file()]
+if missing_details:
+    missing_labels = ', '.join(f'{champion_source[key]["slug"]} ({key})' for key in missing_details)
+    if not args.allow_missing_details:
+        raise SystemExit(
+            f'Refusing an incomplete snapshot: {len(missing_details)} of '
+            f'{len(champion_source)} champion details are missing: {missing_labels}. '
+            'Complete the collection first, or use --allow-missing-details for an intentional partial snapshot.'
+        )
+    print(f'WARNING: publishing an explicitly partial snapshot; missing details: {missing_labels}', file=sys.stderr)
+
+details = {}
+for key, file in detail_files.items():
+    if key in missing_details:
+        continue
+    try:
+        detail = json.loads(file.read_text())
+    except (OSError, ValueError) as error:
+        raise SystemExit(f'Invalid champion detail {file}: {error}') from error
+    if not isinstance(detail, dict):
+        raise SystemExit(f'Invalid champion detail {file}: expected a JSON object.')
+    raw_builds = detail.get('builds')
+    filtered_builds = raw_builds.get('filtered') if isinstance(raw_builds, dict) else None
+    detail_archetypes = filtered_builds.get('archetypes') if isinstance(filtered_builds, dict) else None
+    raw_augments = detail.get('augments')
+    detail_augment_rows = raw_augments.get('all') if isinstance(raw_augments, dict) else None
+    if not isinstance(detail_archetypes, list) or not detail_archetypes or not isinstance(detail_augment_rows, list) or not detail_augment_rows:
+        raise SystemExit(f'Invalid champion detail {file}: no usable builds.filtered.archetypes or augments.all.')
+    details[key] = detail
+
 champions = []
 meta = {}
 for key, c in champion_source.items():
@@ -81,13 +123,12 @@ for key, c in champion_source.items():
         'games': r.get('sampleCount'), 'tier': r.get('tier'), 'rank': r.get('rank'),
         'source': 'https://aramkit.cn/zh-CN/champions/' + c['slug'],
     }
-    f = SOURCE / 'details' / (key + '.json')
-    item['detailAvailable'] = f.exists()
+    d = details.get(key)
+    item['detailAvailable'] = d is not None
     champions.append(item)
-    if not f.exists():
+    if d is None:
         meta[c['slug']] = {'builds': [], 'augments': [], 'itemIds': [], 'available': False}
         continue
-    d = json.loads(f.read_text())
     builds = []
     for archetype in d.get('builds', {}).get('filtered', {}).get('archetypes', []):
         for profile in archetype.get('profiles', []):
@@ -117,9 +158,16 @@ for key, c in champion_source.items():
             break
     augs = d.get('augments', {}).get('all', [])
     augs.sort(key=lambda x: x.get('rank', 9999))
+    augment_rows = [statrow(a) for a in augs if str(a['id']) in augment_source]
+    if not unique_builds or not augment_rows:
+        raise SystemExit(
+            f'Refusing unusable champion detail {c["slug"]} ({key}): '
+            'no supported three-item builds or augment statistics remain after normalization. '
+            'Check that resources and details belong to the same snapshot.'
+        )
     meta[c['slug']] = {
         'builds': unique_builds,
-        'augments': [statrow(a) for a in augs if str(a['id']) in augment_source],
+        'augments': augment_rows,
         'itemIds': [str(x['id']) for x in d.get('items', {}).get('unfiltered', {}).get('all', [])],
         'available': True,
         'skills': d.get('skills', [])[:1],
@@ -144,6 +192,7 @@ metadata = {
     'totalGames': 32115725, 'source': 'https://aramkit.cn/zh-CN',
     'championCount': len(champions), 'augmentCount': len(augments),
     'detailedChampionCount': sum(x['detailAvailable'] for x in champions),
+    'missingDetailChampionIds': [c['id'] for c in champions if not c['detailAvailable']],
     'scope': '全分段', 'kind': 'snapshot',
     'note': '版本快照；不会自动同步。创意路线为机制推演，未提供组合实测胜率。',
     'officialPatchSource': 'https://www.leagueoflegends.com/en-us/news/game-updates/league-of-legends-patch-26-23-notes/',
@@ -153,6 +202,7 @@ metadata = {
     'attribution': '版本统计及游戏资源来自 ARAMKit；原创实验路线由海斗实验室整理。英雄联盟与游戏素材归 Riot Games。',
 }
 
+OUT.mkdir(parents=True, exist_ok=True)
 write('champions.json', champions)
 write('items.json', items)
 write('augments.json', augments)

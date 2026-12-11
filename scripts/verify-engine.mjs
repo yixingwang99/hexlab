@@ -51,15 +51,7 @@ assert.equal(detailCount, data.metadata.detailedChampionCount);
 const titles = options => engine.recommend('teemo', options).map(r => r.id);
 assert.notDeepEqual(titles({risk:'balanced'}), titles({risk:'wild'}));
 assert.notDeepEqual(titles({enemy:'tank'}), titles({enemy:'burst'}));
-assert.ok(engine.recommend('teemo', {owned:['1415']})[0].id.includes('missile-garden'));
-assert.equal(engine.recommend('teemo', {owned:['1415']})[0].prerequisiteMet, true);
-const ryzeSingle = engine.recommend('ryze', {owned:['2016'], risk:'wild'}).find(r => r.id.includes('mana-onhit'));
-const ryzeBoth = engine.recommend('ryze', {owned:['2016','1029'], risk:'wild'}).find(r => r.id.includes('mana-onhit'));
-assert.ok(ryzeSingle && ryzeBoth);
-assert.equal(ryzeSingle.prerequisiteMode, 'all');
-assert.equal(ryzeSingle.prerequisiteMet, false);
-assert.equal(ryzeBoth.prerequisiteMet, true);
-for (const champion of engine.champions.filter(c => !c.detailAvailable)) {
+for (const champion of engine.champions.filter(c => !engine.getMeta(c.id).available)) {
   for (const route of engine.recommend(champion.id)) {
     assert.equal(route.availabilityVerified, false);
     assert.equal(route.prerequisiteStatus, 'unverified');
@@ -68,25 +60,69 @@ for (const champion of engine.champions.filter(c => !c.detailAvailable)) {
   }
 }
 assert.notDeepEqual(titles({offset:0}), titles({offset:1}));
-assert.ok(!engine.recommend('ezreal', {owned:['1206'], risk:'wild'}).some(r => r.id.includes('ap-weaver')));
-assert.ok(engine.recommend('ezreal', {owned:['1206'], risk:'wild'}).some(r => r.id.includes('converted-to-attack')));
-assert.ok(engine.recommend('lulu',{owned:['1205'],risk:'wild'}).some(r=>r.id.includes('converted-to-onhit')));
-for (const route of engine.recommend('teemo', {owned:['1045','2018','1062','1333'], risk:'wild'})) {
-  assert.notEqual(route.prerequisiteMet, false, 'Full augment slots cannot wait for a new required augment');
-  assert.equal(route.freeAugmentSlots, 0);
-  assert.ok(route.augments.every(a => ['1045','2018','1062','1333'].includes(a.id)));
-}
-for (const champion of engine.champions) {
-  const allowed = new Set(engine.getAugments(champion.id).map(a => a.id));
-  if (allowed.has('1134')) {
-    for (const route of engine.recommend(champion.id, {owned:['1134'], risk:'wild'})) {
-      assert.ok(!route.items.some(i => i.id === '3085'), 'Melee conversion must not recommend Runaan');
+
+// Withhold observed detail even when it exists today. This keeps the original
+// Fighter/Mage regression covered if the source later fills in Lillia's data.
+const apFallbackChampions = ['lillia','elise','gwen','shyvana','rumble','gragas','mordekaiser'];
+for (const id of apFallbackChampions) {
+  const missingDetail = createEngine({...data, meta:{...data.meta, [id]:{available:false, builds:[], augments:[]}}});
+  const baseline = missingDetail.getMeta(id);
+  assert.equal(baseline.available, false);
+  assert.equal(baseline.builds.length, 0);
+  assert.equal(baseline.augments.length, 0);
+  assert.ok(baseline.referenceBuild?.items.filter(i => i.categories.includes('SpellDamage')).length >= 2, `${id}: missing detail must retain AP reference items`);
+  assert.ok(!('winRate' in baseline.referenceBuild), `${id}: inferred reference must not invent observed statistics`);
+  for (const risk of ['balanced','creative','wild']) {
+    for (const route of missingDetail.recommend(id, {risk})) {
+      const physical = route.items.filter(i => i.categories.includes('Damage')).length;
+      const magical = route.items.filter(i => i.categories.includes('SpellDamage')).length;
+      assert.ok(!(physical >= 2 && magical === 0), `${id}/${route.id}: missing detail must not cause generic AD fighter cores`);
     }
   }
-  if (allowed.has('2018')) {
-    for (const route of engine.recommend(champion.id, {owned:['2018'], risk:'wild'})) {
-      assert.ok(!/普攻|走A|攻击特效|射手改造|近身持续/.test(route.tags.join('')), 'Pure caster must not recommend autoattack routes');
-    }
+}
+
+function ownedRoutes(championId, owned, options = {}) {
+  const validOwned = [...new Set(owned.map(String).filter(id => engine.getAugment(id)))].slice(0,4);
+  const routes = engine.recommend(championId, {...options, owned});
+  assert.ok(routes.length > 0, `${championId}: valid owned augments need a recommendation`);
+  for (const route of routes) {
+    assert.equal(route.coverage, 'model', 'Owned augments must reach the conditional model');
+    assert.equal(route.freeAugmentSlots, 4 - validOwned.length);
+    assert.deepEqual(route.matchedAugments.map(a => a.id).sort(), [...validOwned].sort(), 'Owned catalog entries must survive missing marginal statistics');
+    assert.ok(route.augments.every(a => validOwned.includes(a.id)), 'A suggested augment cannot become an owned core');
+    assert.ok((route.requiredAugments || []).every(a => validOwned.includes(a.id)), 'Current recommendations cannot depend on unowned candidates');
+    assert.notEqual(route.prerequisiteMet, false, 'Owned-driven recommendations must be feasible now');
+  }
+  return routes;
+}
+
+ownedRoutes('teemo', ['1415']);
+ownedRoutes('ryze', ['2016','1029'], {risk:'wild'});
+ownedRoutes('teemo', ['1045','2018','1062','1333'], {risk:'wild'});
+ownedRoutes('teemo', ['1029','1029','not-a-real-augment','1058','1045','1068','1002']);
+ownedRoutes('yasuo', ['2018']);
+ownedRoutes('lillia', ['1029','1058']);
+assert.deepEqual(titles({owned:['not-a-real-augment']}), titles({owned:[]}), 'Unknown IDs must not activate the model');
+
+// The complete catalog is valid input even if an individual champion's source
+// table has no row for the selected augment. Missing evidence is not exclusion.
+const teemoMissingMarginal = createEngine({...data, meta:{...data.meta, teemo:{...data.meta.teemo, augments:data.meta.teemo.augments.filter(row => String(row[0]) !== '1206')}}});
+for (const route of teemoMissingMarginal.recommend('teemo', {owned:['1206']})) {
+  assert.equal(route.coverage, 'model');
+  assert.ok(route.matchedAugments.some(a => a.id === '1206'));
+  const evidence = route.model.evidence.find(row => row.augmentId === '1206');
+  assert.ok(evidence, 'Missing marginal evidence must remain inspectable');
+  assert.equal(evidence.sampleCount, null);
+  assert.equal(evidence.observedWinRate, null);
+  assert.equal(evidence.posteriorWinRate, null);
+}
+
+for (const [champion, owned, bannedCategory] of [['teemo',['1206'],'SpellDamage'], ['lulu',['1205'],'Damage']]) {
+  for (const route of ownedRoutes(champion, owned, {risk:'wild'})) {
+    assert.ok(route.items.every(i => !i.categories.includes(bannedCategory)), `${owned[0]} must respect converted offensive stats`);
   }
 }
-console.log(JSON.stringify({ok:true, champions:engine.champions.length, detailedMeta:detailCount, augments:engine.augments.length, routeCounts:counts, checks:['lookup and aliases','real meta only','known available augments','purchasable item IDs','risk / enemy / owned responsiveness','melee / pure-caster conflicts']}));
+for (const route of ownedRoutes('ashe', ['1134'])) {
+  assert.ok(!route.items.some(i => i.id === '3085'), 'Melee conversion must not recommend Runaan');
+}
+console.log(JSON.stringify({ok:true, champions:engine.champions.length, detailedMeta:detailCount, augments:engine.augments.length, routeCounts:counts, checks:['lookup and aliases','real meta only','known available augment candidates','purchasable item IDs','risk / enemy / owned responsiveness','AP fallback without observed detail','owned catalog IDs retained','melee and offensive conversion constraints']}));

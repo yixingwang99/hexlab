@@ -1,7 +1,8 @@
-/* HEXLAB: attributed version snapshot + transparent hypothesis rules.
+/* HEXLAB: attributed version snapshot + conditional combination inference.
  * All percentages below are observed ARAMKit marginals; creative routes never
  * inherit them. A recommendation is a testable hypothesis, not a win predictor.
  */
+import {createComboModel} from './combo-model.js?v=20261211-combo1';
 const dataURL = name => new URL(`./data/${name}.json`, import.meta.url);
 const cleanQuery = value => String(value ?? '').normalize('NFKC').toLowerCase().replace(/[\s'’·._-]/g, '');
 const unique = values => [...new Set(values)];
@@ -23,6 +24,7 @@ export function createEngine({metadata, champions, items, augments, meta, creati
   const championMap = new Map(champions.map(c => [c.id, c]));
   const itemMap = new Map(items.map(i => [String(i.id), i]));
   const augmentMap = new Map(augments.map(a => [String(a.id), a]));
+  const comboModel = createComboModel({metadata, items, augments, meta});
   const searchable = champions.map(c => ({c, values: unique([c.name, c.title, c.id, c.riotId, ...(c.aliases || [])]).map(cleanQuery)}));
 
   function getChampion(id) {
@@ -55,7 +57,8 @@ export function createEngine({metadata, champions, items, augments, meta, creati
     const m = c ? meta[c.id] : null;
     if (!m?.available) return {
       builds: [], augments: [], available: false,
-      note: '当前快照未收录该英雄的详细出装；英雄整体胜率仍来自同版本真实统计。可打开 ARAMKit 查看详情。',
+      referenceBuild: c ? {items:resolveItems(referenceItems(c)), label:roleType(c)==='mage'?'AP 机制参考':'属性适配参考'} : null,
+      note: '当前快照缺少该英雄的出装与强化明细。参考装备按英雄属性推演，不附统计胜率；英雄整体胜率仍来自已收录的版本统计。',
       source: c?.source || metadata.source,
     };
     return {
@@ -84,17 +87,31 @@ export function createEngine({metadata, champions, items, augments, meta, creati
   const healerCandidates = new Set(['soraka','sona','seraphine','nami','janna','lulu','milio','yuumi','karma','ivern','taric','senna','renata','rakan']);
   const hardControlCandidates = new Set(['alistar','leona','nautilus','rell','galio','maokai','sejuani','amumu','zac','poppy','shen','taric','thresh','blitzcrank','skarner','ornn','sion','rammus','malphite','ksante','tahmkench','chogath','gragas','braum','volibear','rakan','udyr']);
   const noMana = new Set(['aatrox','akali','ambessa','briar','drmundo','garen','gnar','kennen','katarina','kled','leesin','mordekaiser','reksai','renekton','rengar','riven','rumble','sett','shen','shyvana','tryndamere','vladimir','viego','yasuo','yone','zac','zed']);
+  // Role labels describe how a champion fights, not which offensive stat it
+  // scales with. Keep an explicit fallback for AP fighters/assassins when a
+  // version's observed builds are missing (notably Fighter/Mage Lillia).
+  const apScalingFallback = new Set(['lillia','gwen','shyvana','rumble','gragas','mordekaiser','elise','diana','ekko','akali','katarina','nidalee','evelynn','kassadin','fizz','sylas','singed']);
 
   function roleType(c) {
     const primary = (meta[c.id]?.builds || [])[0]?.archetype;
     if (c.id === 'gangplank') return 'fighter';
     if (healerCandidates.has(c.id)) return 'support';
+    if (!primary && apScalingFallback.has(c.id)) return 'mage';
     if (primary === 'tank' || hardControlCandidates.has(c.id) && c.roleKeys?.includes('Tank')) return 'tank';
     if (primary === 'ap' || c.roleKeys?.[0] === 'Mage') return 'mage';
     if (primary === 'lethality' || c.roleKeys?.[0] === 'Assassin' && !c.roleKeys?.includes('Mage')) return 'assassin';
     if (c.roleKeys?.includes('Marksman') || ['on_hit', 'crit'].includes(primary)) return 'marksman';
-    if (c.roleKeys?.includes('Mage') && !c.roleKeys?.includes('Fighter')) return 'mage';
+    if (c.roleKeys?.includes('Mage')) return 'mage';
     return 'fighter';
+  }
+
+  function referenceItems(c) {
+    if (c.id === 'lillia') return ['2503','6653','4633'];
+    const kind = roleType(c);
+    if (kind === 'mage') return ['6653','4629','3135'];
+    if (kind === 'support') return ['6617','3107','6616'];
+    if (kind === 'tank') return ['2502','6665','3065'];
+    return ['3153','3071','6333'];
   }
 
   function genericRoutes(c, enemy) {
@@ -102,7 +119,7 @@ export function createEngine({metadata, champions, items, augments, meta, creati
     const observed = meta[c.id]?.builds || [];
     const base = observed[0]?.items.filter(isItemAllowed) || [];
     const isAP = ['mage','support'].includes(kind) || c.roleKeys?.includes('Mage') && observed[0]?.archetype === 'ap';
-    const fallback = isAP ? ['6653','4629','3135'] : kind === 'tank' ? ['2502','6665','3065'] : ['3153','3071','6333'];
+    const fallback = referenceItems(c);
     const core = base.length >= 2 ? base.slice(0, 2) : fallback.slice(0, 2);
     const slots = kind === 'tank'
       ? {balanced:['6665','3065'], tank:['8020','2502'], burst:['6665','3143'], poke:['3083','3065']}
@@ -233,8 +250,14 @@ export function createEngine({metadata, champions, items, augments, meta, creati
     if (!Object.hasOwn(enemyLabels, enemy)) enemy = 'balanced';
     const known = meta[c.id]?.available;
     const allowed = known ? new Set(meta[c.id].augments.map(row => String(row[0]))) : null;
-    const ownedIds = new Set(owned.map(String).filter(id => augmentMap.has(id) && (!allowed || allowed.has(id))));
+    // A user-confirmed augment is evidence of ownership even when the limited
+    // snapshot has no appearance row. Only unknown catalog IDs are discarded.
+    const ownedIds = new Set(unique((Array.isArray(owned) ? owned : []).map(String).filter(id => augmentMap.has(id))).slice(0,4));
     const freeAugmentSlots = Math.max(0, 4 - ownedIds.size);
+    if (ownedIds.size) {
+      const inferred = comboModel.infer({champion:c, ownedIds:[...ownedIds], role:roleType(c), risk, enemy, limit:3, offset});
+      if (inferred.length) return inferred;
+    }
     const curated = (creative.routes || []).filter(r => (r.champions || []).includes(c.id)).map(r => ({...r, coverage:'curated'}));
     const activators = {
       'item-haste-mage':['1002','1318'], 'dot-crit':['1092'], 'ap-onhit':['1129','1029','1058'],
